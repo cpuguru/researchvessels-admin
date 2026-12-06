@@ -27,6 +27,7 @@
   <main class="container py-4">
     <p class="small"><a href="https://researchvessels.org/" target="_blank" rel="noopener">researchvessels.org</a> · Contact <a href="mailto:ships@oceandata.org">ships@oceandata.org</a></p>
     <div id="setup" class="alert alert-warning" hidden></div>
+    <div id="example-banner" class="alert alert-info" hidden>Example data. Not live submissions.</div>
     <section id="sign-in" class="card" hidden>
       <div class="card-body">
         <h2 class="h5">Sign in</h2>
@@ -45,6 +46,22 @@
     </section>
     <section id="queue" hidden>
       <h2 class="h5">Pending and needs info</h2>
+      <div class="d-flex flex-wrap align-items-end gap-3 mb-3">
+        <div class="btn-group" role="tablist" aria-label="Queue view">
+          <button type="button" class="btn btn-sm btn-primary" id="filter-queue" role="tab" data-held="false" aria-selected="true">Queue</button>
+          <button type="button" class="btn btn-sm btn-outline-primary" id="filter-held" role="tab" data-held="true" aria-selected="false">Held</button>
+        </div>
+        <div>
+          <label class="form-label mb-1" for="filter-severity">Severity</label>
+          <select class="form-select form-select-sm" id="filter-severity">
+            <option value="">All</option>
+            <option value="looks_fine">Looks fine</option>
+            <option value="needs_closer_look">Needs a closer look</option>
+            <option value="likely_junk">Likely junk</option>
+            <option value="not_scanned">Not scanned</option>
+          </select>
+        </div>
+      </div>
       <p class="text-body-secondary" id="queue-empty" hidden>No submissions waiting.</p>
       <div class="table-responsive">
         <table class="table table-striped align-middle">
@@ -54,6 +71,7 @@
               <th scope="col">Name</th>
               <th scope="col">Operator</th>
               <th scope="col">Status</th>
+              <th scope="col">Scan</th>
               <th scope="col">Spam</th>
               <th scope="col">Submitted</th>
               <th scope="col">Open</th>
@@ -73,6 +91,32 @@
         <p id="detail-claim" class="font-monospace small"></p>
         <h3 class="h6">Payload</h3>
         <dl class="row" id="detail-payload"></dl>
+        <h3 class="h6">Scan</h3>
+        <p id="detail-scan-badge"></p>
+        <p class="small" id="detail-scan-reason"></p>
+        <p class="small text-body-secondary" id="detail-scan-meta"></p>
+        <h4 class="h6">Flags</h4>
+        <ul class="small" id="detail-flags"></ul>
+        <h4 class="h6">Field diff</h4>
+        <div class="table-responsive">
+          <table class="table table-sm">
+            <thead>
+              <tr>
+                <th scope="col">Field</th>
+                <th scope="col">Current</th>
+                <th scope="col">Proposed</th>
+              </tr>
+            </thead>
+            <tbody id="detail-diff"></tbody>
+          </table>
+        </div>
+        <form id="overrule-form" class="mt-3" hidden>
+          <label class="form-label" for="overrule-note">Overrule note</label>
+          <textarea class="form-control" id="overrule-note" name="note" rows="2" required maxlength="2000"></textarea>
+          <button class="btn btn-outline-secondary mt-2" type="submit">Overrule scan</button>
+          <p class="small text-body-secondary mt-2 mb-0">Overrule records a note on the scan. It does not approve or reject the submission.</p>
+        </form>
+        <p class="small mt-2" id="overrule-status"></p>
         <form id="review-form" class="mt-3">
           <label class="form-label" for="review-note">Review note</label>
           <textarea class="form-control" id="review-note" name="note" rows="3" required maxlength="2000"></textarea>
@@ -90,6 +134,7 @@
   </main>
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/js/bootstrap.bundle.min.js" integrity="sha384-WyOxWvTyr1QaMPfiPJSv76iReVthorl5uWlFtZPyK0IEB0hGzo9y5Bp9mYanr8Bu" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.87.0/dist/umd/supabase.js"></script>
+  <script src="admin-scan.js"></script>
   <script>
     var CONFIG = {
       apiOrigin: "https://researchvessels-api.dougwhite.workers.dev",
@@ -102,18 +147,30 @@
     var themeToggle = document.getElementById("theme-toggle");
     var signOutBtn = document.getElementById("sign-out");
     var setupEl = document.getElementById("setup");
+    var exampleBanner = document.getElementById("example-banner");
     var signInEl = document.getElementById("sign-in");
     var signInForm = document.getElementById("sign-in-form");
     var signInStatus = document.getElementById("sign-in-status");
     var queueEl = document.getElementById("queue");
     var queueBody = document.getElementById("queue-body");
     var queueEmpty = document.getElementById("queue-empty");
+    var filterQueue = document.getElementById("filter-queue");
+    var filterHeld = document.getElementById("filter-held");
+    var filterSeverity = document.getElementById("filter-severity");
     var detailEl = document.getElementById("detail");
     var detailTitle = document.getElementById("detail-title");
     var detailMeta = document.getElementById("detail-meta");
     var detailContact = document.getElementById("detail-contact");
     var detailClaim = document.getElementById("detail-claim");
     var detailPayload = document.getElementById("detail-payload");
+    var detailScanBadge = document.getElementById("detail-scan-badge");
+    var detailScanReason = document.getElementById("detail-scan-reason");
+    var detailScanMeta = document.getElementById("detail-scan-meta");
+    var detailFlags = document.getElementById("detail-flags");
+    var detailDiff = document.getElementById("detail-diff");
+    var overruleForm = document.getElementById("overrule-form");
+    var overruleNote = document.getElementById("overrule-note");
+    var overruleStatus = document.getElementById("overrule-status");
     var reviewForm = document.getElementById("review-form");
     var reviewNote = document.getElementById("review-note");
     var reviewStatus = document.getElementById("review-status");
@@ -121,6 +178,15 @@
     var accessToken = "";
     var selectedId = "";
     var pendingAction = "approve";
+    var queueHeld = false;
+    var queueSeverity = "";
+    var overruleUnsupported = false;
+    var exampleMode = false;
+    try {
+      exampleMode = new URLSearchParams(window.location.search).get("example") === "1";
+    } catch (err) {
+      exampleMode = false;
+    }
 
     function preferredColorScheme() {
       try {
@@ -213,6 +279,21 @@
       out.push([prefix, String(value)]);
     }
 
+    function createSeverityBadge(scan) {
+      var span = document.createElement("span");
+      span.className = "badge " + AdminScan.severityToken(scan);
+      setText(span, AdminScan.severityLabel(scan));
+      return span;
+    }
+
+    function setHeldFilter(held) {
+      queueHeld = !!held;
+      filterQueue.className = queueHeld ? "btn btn-sm btn-outline-primary" : "btn btn-sm btn-primary";
+      filterHeld.className = queueHeld ? "btn btn-sm btn-primary" : "btn btn-sm btn-outline-primary";
+      filterQueue.setAttribute("aria-selected", queueHeld ? "false" : "true");
+      filterHeld.setAttribute("aria-selected", queueHeld ? "true" : "false");
+    }
+
     themeToggle.addEventListener("click", function () {
       var current = storedTheme();
       var index = THEME_MODES.indexOf(current);
@@ -227,7 +308,12 @@
       });
     } catch (err) {}
 
-    if (!CONFIG.supabaseUrl || !CONFIG.supabasePublishableKey || typeof supabase === "undefined") {
+    if (exampleMode) {
+      show(exampleBanner, true);
+      show(queueEl, true);
+      renderQueue(AdminScan.EXAMPLE_SUBMISSIONS);
+      renderDetail(AdminScan.EXAMPLE_DETAIL);
+    } else if (!CONFIG.supabaseUrl || !CONFIG.supabasePublishableKey || typeof supabase === "undefined") {
       show(setupEl, true);
       setText(setupEl, "Set supabasePublishableKey in this page (and confirm supabaseUrl) before signing in. Doug pastes the publishable key from the researchvessels-public project. This page never holds the secret key.");
     } else {
@@ -294,83 +380,216 @@
         headers: headers,
         body: body ? JSON.stringify(body) : undefined
       }).then(function (response) {
-        return response.json().then(function (data) {
-          return { status: response.status, data: data };
+        return response.text().then(function (text) {
+          return { status: response.status, data: AdminScan.parseJsonBody(text) };
         });
       });
     }
 
+    filterQueue.addEventListener("click", function () {
+      setHeldFilter(false);
+      loadQueue();
+    });
+    filterHeld.addEventListener("click", function () {
+      setHeldFilter(true);
+      loadQueue();
+    });
+    filterSeverity.addEventListener("change", function () {
+      queueSeverity = filterSeverity.value || "";
+      loadQueue();
+    });
+
     function loadQueue() {
-      api("/api/admin/submissions", "GET").then(function (result) {
-        clearNode(queueBody);
+      if (exampleMode) {
+        var rows = AdminScan.EXAMPLE_SUBMISSIONS.filter(function (row) {
+          if (queueHeld && !(row.scan && row.scan.held && !row.scan.overruled_at)) {
+            return false;
+          }
+          if (queueSeverity === "not_scanned") {
+            return !row.scan;
+          }
+          if (queueSeverity) {
+            return row.scan && row.scan.combined_severity === queueSeverity;
+          }
+          return true;
+        });
+        renderQueue(rows);
+        return;
+      }
+      var path = AdminScan.queuePath(queueHeld, queueSeverity);
+      api(path, "GET").then(function (result) {
+        if ((queueHeld || queueSeverity) && AdminScan.shouldFallbackQueue(result.status)) {
+          return api("/api/admin/submissions", "GET");
+        }
+        return result;
+      }).then(function (result) {
         if (result.status !== 200 || !result.data || !Array.isArray(result.data.submissions)) {
+          clearNode(queueBody);
           setText(queueEmpty, "Could not load the queue.");
           show(queueEmpty, true);
           return;
         }
-        var rows = result.data.submissions;
-        show(queueEmpty, rows.length === 0);
-        setText(queueEmpty, "No submissions waiting.");
-        rows.forEach(function (row) {
-          var tr = document.createElement("tr");
-          ["kind", "name", "operator", "status"].forEach(function (key) {
-            var td = document.createElement("td");
-            setText(td, row[key] || "");
-            tr.appendChild(td);
-          });
-          var spam = document.createElement("td");
-          setText(spam, row.spam ? "flagged" : "");
-          tr.appendChild(spam);
-          var submitted = document.createElement("td");
-          setText(submitted, row.submitted_at || "");
-          tr.appendChild(submitted);
-          var openCell = document.createElement("td");
-          var openBtn = document.createElement("button");
-          openBtn.type = "button";
-          openBtn.className = "btn btn-sm btn-outline-primary";
-          setText(openBtn, "View");
-          openBtn.addEventListener("click", function () {
-            openDetail(row.id);
-          });
-          openCell.appendChild(openBtn);
-          tr.appendChild(openCell);
-          queueBody.appendChild(tr);
+        renderQueue(result.data.submissions);
+      }).catch(function () {
+        clearNode(queueBody);
+        setText(queueEmpty, "Could not load the queue.");
+        show(queueEmpty, true);
+      });
+    }
+
+    function renderQueue(rows) {
+      clearNode(queueBody);
+      show(queueEmpty, rows.length === 0);
+      setText(queueEmpty, "No submissions waiting.");
+      rows.forEach(function (row) {
+        var tr = document.createElement("tr");
+        ["kind", "name", "operator", "status"].forEach(function (key) {
+          var td = document.createElement("td");
+          setText(td, row[key] || "");
+          tr.appendChild(td);
         });
+        var scanCell = document.createElement("td");
+        scanCell.appendChild(createSeverityBadge(row.scan));
+        tr.appendChild(scanCell);
+        var spam = document.createElement("td");
+        setText(spam, row.spam ? "flagged" : "");
+        tr.appendChild(spam);
+        var submitted = document.createElement("td");
+        setText(submitted, row.submitted_at || "");
+        tr.appendChild(submitted);
+        var openCell = document.createElement("td");
+        var openBtn = document.createElement("button");
+        openBtn.type = "button";
+        openBtn.className = "btn btn-sm btn-outline-primary";
+        setText(openBtn, "View");
+        openBtn.addEventListener("click", function () {
+          openDetail(row.id);
+        });
+        openCell.appendChild(openBtn);
+        tr.appendChild(openCell);
+        queueBody.appendChild(tr);
       });
     }
 
     function openDetail(id) {
       selectedId = id;
+      if (exampleMode) {
+        var example = AdminScan.EXAMPLE_DETAIL;
+        if (id === AdminScan.EXAMPLE_SUBMISSIONS[1].id) {
+          example = {
+            id: id,
+            kind: "create",
+            status: "needs_info",
+            submitted_at: AdminScan.EXAMPLE_SUBMISSIONS[1].submitted_at,
+            payload_version: "1",
+            claim_text: "",
+            contact: null,
+            payload: { name: "Example ship" },
+            scan: null
+          };
+        }
+        renderDetail(example);
+        return;
+      }
       api("/api/admin/submissions/" + id, "GET").then(function (result) {
         if (result.status !== 200 || !result.data || !result.data.submission) {
           setText(reviewStatus, "Could not load that submission.");
           show(detailEl, true);
           return;
         }
-        var item = result.data.submission;
-        setText(detailTitle, (item.kind || "submission") + " " + item.id);
-        setText(detailMeta, (item.status || "") + " · " + (item.submitted_at || "") + " · " + (item.payload_version || ""));
-        clearNode(detailContact);
-        if (item.contact) {
-          addPair(detailContact, "Name", item.contact.name);
-          addPair(detailContact, "Email", item.contact.email);
-          addPair(detailContact, "Role", item.contact.role);
-          addPair(detailContact, "Organization", item.contact.organization);
-        } else {
-          addPair(detailContact, "Contact", "none");
-        }
-        setText(detailClaim, item.claim_text || "");
-        clearNode(detailPayload);
-        var pairs = [];
-        flatten("", item.payload || {}, pairs);
-        pairs.forEach(function (pair) {
-          addPair(detailPayload, pair[0], pair[1]);
-        });
-        reviewNote.value = "";
-        setText(reviewStatus, "");
-        show(detailEl, true);
+        renderDetail(result.data.submission);
       });
     }
+
+    function renderDetail(item) {
+      setText(detailTitle, (item.kind || "submission") + " " + item.id);
+      setText(detailMeta, (item.status || "") + " · " + (item.submitted_at || "") + " · " + (item.payload_version || ""));
+      clearNode(detailContact);
+      if (item.contact) {
+        addPair(detailContact, "Name", item.contact.name);
+        addPair(detailContact, "Email", item.contact.email);
+        addPair(detailContact, "Role", item.contact.role);
+        addPair(detailContact, "Organization", item.contact.organization);
+      } else {
+        addPair(detailContact, "Contact", "none");
+      }
+      setText(detailClaim, item.claim_text || "");
+      clearNode(detailPayload);
+      var pairs = [];
+      flatten("", item.payload || {}, pairs);
+      pairs.forEach(function (pair) {
+        addPair(detailPayload, pair[0], pair[1]);
+      });
+      var scan = item.scan;
+      clearNode(detailScanBadge);
+      detailScanBadge.appendChild(createSeverityBadge(scan));
+      setText(detailScanReason, AdminScan.reasonText(scan));
+      if (AdminScan.hasScan(scan)) {
+        var metaParts = [];
+        if (scan.scan_version) {
+          metaParts.push(scan.scan_version);
+        }
+        if (scan.scanned_at) {
+          metaParts.push(scan.scanned_at);
+        }
+        if (scan.held && !scan.overruled_at) {
+          metaParts.push("held");
+        }
+        setText(detailScanMeta, metaParts.join(" · "));
+      } else {
+        setText(detailScanMeta, "");
+      }
+      clearNode(detailFlags);
+      (scan && scan.rule_flags ? scan.rule_flags : []).forEach(function (flag) {
+        var li = document.createElement("li");
+        setText(li, AdminScan.flagLine(flag));
+        detailFlags.appendChild(li);
+      });
+      clearNode(detailDiff);
+      (scan && scan.field_diff ? scan.field_diff : []).forEach(function (diff) {
+        var tr = document.createElement("tr");
+        ["field", "current", "proposed"].forEach(function (key) {
+          var td = document.createElement("td");
+          setText(td, diff[key] == null ? "" : String(diff[key]));
+          tr.appendChild(td);
+        });
+        detailDiff.appendChild(tr);
+      });
+      overruleNote.value = "";
+      setText(overruleStatus, AdminScan.overruleWhoWhen(scan));
+      show(overruleForm, AdminScan.canShowOverruleForm(scan, overruleUnsupported));
+      reviewNote.value = "";
+      setText(reviewStatus, "");
+      show(detailEl, true);
+    }
+
+    overruleForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+      if (!selectedId) {
+        return;
+      }
+      if (exampleMode) {
+        setText(overruleStatus, "Example data. Overrule was not sent.");
+        return;
+      }
+      api("/api/admin/submissions/" + selectedId + "/overrule", "POST", {
+        note: overruleNote.value
+      }).then(function (result) {
+        if (AdminScan.shouldHideOverruleForStatus(result.status)) {
+          overruleUnsupported = true;
+          show(overruleForm, false);
+          setText(overruleStatus, "Overrule is not available on this API yet.");
+          return;
+        }
+        if (result.status !== 200) {
+          setText(overruleStatus, result.data && result.data.error ? result.data.error : "Overrule failed.");
+          return;
+        }
+        setText(overruleStatus, "Scan overruled. Submission status is unchanged.");
+        loadQueue();
+        openDetail(selectedId);
+      });
+    });
 
     reviewForm.addEventListener("click", function (event) {
       var button = event.target;
@@ -382,6 +601,10 @@
     reviewForm.addEventListener("submit", function (event) {
       event.preventDefault();
       if (!selectedId) {
+        return;
+      }
+      if (exampleMode) {
+        setText(reviewStatus, "Example data. Review was not sent.");
         return;
       }
       var action = pendingAction || "approve";

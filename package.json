@@ -1,0 +1,7 @@
+{
+  "name": "researchvessels-admin",
+  "private": true,
+  "scripts": {
+    "test": "node test/admin-scan.test.js"
+  }
+}
