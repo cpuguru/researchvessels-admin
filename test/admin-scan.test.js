@@ -60,11 +60,25 @@ assert.deepStrictEqual(scan.parseJsonBody("{\"ok\":true}"), { ok: true });
   assert.ok(label.indexOf("\u2014") === -1);
 });
 
-var held = scan.EXAMPLE_SUBMISSIONS[0];
-assert.strictEqual(held.scan.held, true);
-assert.strictEqual(held.scan.combined_severity, "likely_junk");
-assert.ok(held.scan.rule_flags.length > 0);
-assert.ok(held.scan.field_diff.length > 0);
-assert.strictEqual(scan.EXAMPLE_DETAIL.scan.id, held.scan.id);
+var heldScan = {
+  id: "77777777-7777-4777-8777-777777777777",
+  combined_severity: "likely_junk",
+  reason: "Name changed and public notes include markup.",
+  rule_flags: [
+    { code: "html_markup", field: "notes_public", detail: "Contains HTML tags." }
+  ],
+  field_diff: [
+    { field: "name", current: "Atlantis", proposed: "Not Atlantis" }
+  ],
+  held: true,
+  overruled_at: null
+};
+assert.strictEqual(scan.normalizeSeverity(heldScan), "likely_junk");
+assert.strictEqual(scan.severityLabel(heldScan), "Likely junk");
+assert.strictEqual(scan.reasonText(heldScan), "Name changed and public notes include markup.");
+assert.ok(heldScan.rule_flags.length > 0);
+assert.ok(heldScan.field_diff.length > 0);
+assert.strictEqual(scan.canShowOverruleForm(heldScan, false), true);
+assert.strictEqual(scan.canShowOverruleForm(null, false), false);
 
 console.log("admin-scan tests passed");

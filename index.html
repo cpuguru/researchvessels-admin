@@ -27,7 +27,6 @@
   <main class="container py-4">
     <p class="small"><a href="https://researchvessels.org/" target="_blank" rel="noopener">researchvessels.org</a> · Contact <a href="mailto:ships@oceandata.org">ships@oceandata.org</a></p>
     <div id="setup" class="alert alert-warning" hidden></div>
-    <div id="example-banner" class="alert alert-info" hidden>Example data. Not live submissions.</div>
     <section id="sign-in" class="card" hidden>
       <div class="card-body">
         <h2 class="h5">Sign in</h2>
@@ -147,7 +146,6 @@
     var themeToggle = document.getElementById("theme-toggle");
     var signOutBtn = document.getElementById("sign-out");
     var setupEl = document.getElementById("setup");
-    var exampleBanner = document.getElementById("example-banner");
     var signInEl = document.getElementById("sign-in");
     var signInForm = document.getElementById("sign-in-form");
     var signInStatus = document.getElementById("sign-in-status");
@@ -181,12 +179,6 @@
     var queueHeld = false;
     var queueSeverity = "";
     var overruleUnsupported = false;
-    var exampleMode = false;
-    try {
-      exampleMode = new URLSearchParams(window.location.search).get("example") === "1";
-    } catch (err) {
-      exampleMode = false;
-    }
 
     function preferredColorScheme() {
       try {
@@ -308,12 +300,7 @@
       });
     } catch (err) {}
 
-    if (exampleMode) {
-      show(exampleBanner, true);
-      show(queueEl, true);
-      renderQueue(AdminScan.EXAMPLE_SUBMISSIONS);
-      renderDetail(AdminScan.EXAMPLE_DETAIL);
-    } else if (!CONFIG.supabaseUrl || !CONFIG.supabasePublishableKey || typeof supabase === "undefined") {
+    if (!CONFIG.supabaseUrl || !CONFIG.supabasePublishableKey || typeof supabase === "undefined") {
       show(setupEl, true);
       setText(setupEl, "Set supabasePublishableKey in this page (and confirm supabaseUrl) before signing in. Doug pastes the publishable key from the researchvessels-public project. This page never holds the secret key.");
     } else {
@@ -400,22 +387,6 @@
     });
 
     function loadQueue() {
-      if (exampleMode) {
-        var rows = AdminScan.EXAMPLE_SUBMISSIONS.filter(function (row) {
-          if (queueHeld && !(row.scan && row.scan.held && !row.scan.overruled_at)) {
-            return false;
-          }
-          if (queueSeverity === "not_scanned") {
-            return !row.scan;
-          }
-          if (queueSeverity) {
-            return row.scan && row.scan.combined_severity === queueSeverity;
-          }
-          return true;
-        });
-        renderQueue(rows);
-        return;
-      }
       var path = AdminScan.queuePath(queueHeld, queueSeverity);
       api(path, "GET").then(function (result) {
         if ((queueHeld || queueSeverity) && AdminScan.shouldFallbackQueue(result.status)) {
@@ -473,24 +444,6 @@
 
     function openDetail(id) {
       selectedId = id;
-      if (exampleMode) {
-        var example = AdminScan.EXAMPLE_DETAIL;
-        if (id === AdminScan.EXAMPLE_SUBMISSIONS[1].id) {
-          example = {
-            id: id,
-            kind: "create",
-            status: "needs_info",
-            submitted_at: AdminScan.EXAMPLE_SUBMISSIONS[1].submitted_at,
-            payload_version: "1",
-            claim_text: "",
-            contact: null,
-            payload: { name: "Example ship" },
-            scan: null
-          };
-        }
-        renderDetail(example);
-        return;
-      }
       api("/api/admin/submissions/" + id, "GET").then(function (result) {
         if (result.status !== 200 || !result.data || !result.data.submission) {
           setText(reviewStatus, "Could not load that submission.");
@@ -568,10 +521,6 @@
       if (!selectedId) {
         return;
       }
-      if (exampleMode) {
-        setText(overruleStatus, "Example data. Overrule was not sent.");
-        return;
-      }
       api("/api/admin/submissions/" + selectedId + "/overrule", "POST", {
         note: overruleNote.value
       }).then(function (result) {
@@ -601,10 +550,6 @@
     reviewForm.addEventListener("submit", function (event) {
       event.preventDefault();
       if (!selectedId) {
-        return;
-      }
-      if (exampleMode) {
-        setText(reviewStatus, "Example data. Review was not sent.");
         return;
       }
       var action = pendingAction || "approve";
