@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="en" data-bs-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Permissions-Policy" content="camera=(), microphone=(), geolocation=()">
+  <link rel="icon" href="data:,">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; img-src 'self' data:; connect-src 'self' https://researchvessels-api.dougwhite.workers.dev https://swqhlgjrwcthoawprdtl.supabase.co; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <title>Review queue · ResearchVessels.org</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css" integrity="sha384-yEPZ7jP9S0QKiUQ0m3jjsO4ProIW7wvR9gXkI7JOGa2XVsw53Yke2bsdkBbjmmiX" crossorigin="anonymous">
+</head>
+<body class="bg-body-tertiary">
+  <header class="border-bottom bg-body">
+    <div class="container py-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+      <div>
+        <h1 class="h4 mb-0">Submission review</h1>
+        <p class="small text-body-secondary mb-0">Approve marks a row approved. It does not publish to researchvessels.org.</p>
+      </div>
+      <div class="d-flex gap-2">
+        <button type="button" class="btn btn-outline-secondary btn-sm" id="theme-toggle" aria-label="Cycle color theme">Dark</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" id="sign-out" hidden>Sign out</button>
+      </div>
+    </div>
+  </header>
+  <main class="container py-4">
+    <p class="small"><a href="https://researchvessels.org/" target="_blank" rel="noopener">researchvessels.org</a> · Contact <a href="mailto:ships@oceandata.org">ships@oceandata.org</a></p>
+    <div id="setup" class="alert alert-warning" hidden></div>
+    <section id="sign-in" class="card" hidden>
+      <div class="card-body">
+        <h2 class="h5">Sign in</h2>
+        <p class="text-body-secondary">A magic link is emailed to the invited admin address. Sign-ups are closed.</p>
+        <form id="sign-in-form" class="row g-3">
+          <div class="col-md-6">
+            <label class="form-label" for="email">Email</label>
+            <input class="form-control" id="email" name="email" type="email" autocomplete="username" required maxlength="120">
+          </div>
+          <div class="col-12">
+            <button class="btn btn-primary" type="submit">Send magic link</button>
+          </div>
+        </form>
+        <p class="small text-body-secondary mt-3 mb-0" id="sign-in-status"></p>
+      </div>
+    </section>
+    <section id="queue" hidden>
+      <h2 class="h5">Pending and needs info</h2>
+      <p class="text-body-secondary" id="queue-empty" hidden>No submissions waiting.</p>
+      <div class="table-responsive">
+        <table class="table table-striped align-middle">
+          <thead>
+            <tr>
+              <th scope="col">Kind</th>
+              <th scope="col">Name</th>
+              <th scope="col">Operator</th>
+              <th scope="col">Status</th>
+              <th scope="col">Spam</th>
+              <th scope="col">Submitted</th>
+              <th scope="col">Open</th>
+            </tr>
+          </thead>
+          <tbody id="queue-body"></tbody>
+        </table>
+      </div>
+    </section>
+    <section id="detail" class="card mt-4" hidden>
+      <div class="card-body">
+        <h2 class="h5" id="detail-title">Submission</h2>
+        <p class="small text-body-secondary" id="detail-meta"></p>
+        <h3 class="h6">Contact (admin only)</h3>
+        <dl class="row" id="detail-contact"></dl>
+        <h3 class="h6">Claim</h3>
+        <p id="detail-claim" class="font-monospace small"></p>
+        <h3 class="h6">Payload</h3>
+        <dl class="row" id="detail-payload"></dl>
+        <form id="review-form" class="mt-3">
+          <label class="form-label" for="review-note">Review note</label>
+          <textarea class="form-control" id="review-note" name="note" rows="3" required maxlength="2000"></textarea>
+          <div class="d-flex flex-wrap gap-2 mt-3">
+            <button class="btn btn-primary" type="submit" data-action="approve">Approve</button>
+            <button class="btn btn-outline-secondary" type="submit" data-action="needs-info">Needs info</button>
+            <button class="btn btn-outline-danger" type="submit" data-action="reject">Reject</button>
+            <button class="btn btn-outline-dark" type="submit" data-action="spam">Spam</button>
+          </div>
+          <p class="small text-body-secondary mt-2 mb-0">Approve does not copy this into published van tables and does not upload a snapshot.</p>
+        </form>
+        <p class="small mt-2" id="review-status"></p>
+      </div>
+    </section>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/js/bootstrap.bundle.min.js" integrity="sha384-WyOxWvTyr1QaMPfiPJSv76iReVthorl5uWlFtZPyK0IEB0hGzo9y5Bp9mYanr8Bu" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.87.0/dist/umd/supabase.js"></script>
+  <script>
+    var CONFIG = {
+      apiOrigin: "https://researchvessels-api.dougwhite.workers.dev",
+      supabaseUrl: "https://swqhlgjrwcthoawprdtl.supabase.co",
+      supabasePublishableKey: "sb_publishable_woX4lfQcYOZ3STtYkbjcjw_q8k41wNJ"
+    };
+    var THEME_MODES = ["light", "dark", "auto"];
+    var EMAIL_REDIRECT_TO = "https://admin.researchvessels.org/";
+
+    var themeToggle = document.getElementById("theme-toggle");
+    var signOutBtn = document.getElementById("sign-out");
+    var setupEl = document.getElementById("setup");
+    var signInEl = document.getElementById("sign-in");
+    var signInForm = document.getElementById("sign-in-form");
+    var signInStatus = document.getElementById("sign-in-status");
+    var queueEl = document.getElementById("queue");
+    var queueBody = document.getElementById("queue-body");
+    var queueEmpty = document.getElementById("queue-empty");
+    var detailEl = document.getElementById("detail");
+    var detailTitle = document.getElementById("detail-title");
+    var detailMeta = document.getElementById("detail-meta");
+    var detailContact = document.getElementById("detail-contact");
+    var detailClaim = document.getElementById("detail-claim");
+    var detailPayload = document.getElementById("detail-payload");
+    var reviewForm = document.getElementById("review-form");
+    var reviewNote = document.getElementById("review-note");
+    var reviewStatus = document.getElementById("review-status");
+    var client = null;
+    var accessToken = "";
+    var selectedId = "";
+    var pendingAction = "approve";
+
+    function preferredColorScheme() {
+      try {
+        return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      } catch (err) {
+        return "light";
+      }
+    }
+
+    function storedTheme() {
+      try {
+        var value = localStorage.getItem("rv-admin-theme");
+        if (value === "dark" || value === "light" || value === "auto") {
+          return value;
+        }
+      } catch (err) {}
+      return "auto";
+    }
+
+    function applyTheme(mode) {
+      var resolved = mode === "auto" ? preferredColorScheme() : mode;
+      document.documentElement.setAttribute("data-bs-theme", resolved);
+      try {
+        localStorage.setItem("rv-admin-theme", mode);
+      } catch (err) {}
+      if (mode === "dark") {
+        themeToggle.textContent = "Dark";
+      } else if (mode === "auto") {
+        themeToggle.textContent = "Auto";
+      } else {
+        themeToggle.textContent = "Light";
+      }
+    }
+
+    function setText(el, value) {
+      el.textContent = value == null ? "" : String(value);
+    }
+
+    function show(el, on) {
+      el.hidden = !on;
+    }
+
+    function clearNode(el) {
+      while (el.firstChild) {
+        el.removeChild(el.firstChild);
+      }
+    }
+
+    function addPair(dl, label, value) {
+      var dt = document.createElement("dt");
+      dt.className = "col-sm-3";
+      setText(dt, label);
+      var dd = document.createElement("dd");
+      dd.className = "col-sm-9";
+      if (typeof value === "string" && /^https:\/\/[^/\s]+/i.test(value)) {
+        var link = document.createElement("a");
+        link.setAttribute("href", value);
+        link.setAttribute("target", "_blank");
+        link.setAttribute("rel", "noopener");
+        setText(link, value);
+        dd.appendChild(link);
+      } else {
+        setText(dd, value == null || value === "" ? "" : value);
+      }
+      dl.appendChild(dt);
+      dl.appendChild(dd);
+    }
+
+    function flatten(prefix, value, out) {
+      if (value === null || value === undefined) {
+        out.push([prefix, ""]);
+        return;
+      }
+      if (Array.isArray(value)) {
+        if (value.length === 0) {
+          out.push([prefix, ""]);
+          return;
+        }
+        value.forEach(function (item, index) {
+          flatten(prefix + "." + index, item, out);
+        });
+        return;
+      }
+      if (typeof value === "object") {
+        Object.keys(value).forEach(function (key) {
+          flatten(prefix ? prefix + "." + key : key, value[key], out);
+        });
+        return;
+      }
+      out.push([prefix, String(value)]);
+    }
+
+    themeToggle.addEventListener("click", function () {
+      var current = storedTheme();
+      var index = THEME_MODES.indexOf(current);
+      applyTheme(THEME_MODES[(index + 1) % THEME_MODES.length]);
+    });
+    applyTheme(storedTheme());
+    try {
+      window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", function () {
+        if (storedTheme() === "auto") {
+          applyTheme("auto");
+        }
+      });
+    } catch (err) {}
+
+    if (!CONFIG.supabaseUrl || !CONFIG.supabasePublishableKey || typeof supabase === "undefined") {
+      show(setupEl, true);
+      setText(setupEl, "Set supabasePublishableKey in this page (and confirm supabaseUrl) before signing in. Doug pastes the publishable key from the researchvessels-public project. This page never holds the secret key.");
+    } else {
+      client = supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabasePublishableKey);
+      show(signInEl, true);
+      client.auth.getSession().then(function (result) {
+        if (result.data && result.data.session) {
+          onSession(result.data.session);
+        }
+      });
+      client.auth.onAuthStateChange(function (_event, session) {
+        if (session) {
+          onSession(session);
+        }
+      });
+    }
+
+    signInForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+      if (!client) {
+        return;
+      }
+      setText(signInStatus, "Sending...");
+      client.auth.signInWithOtp({
+        email: document.getElementById("email").value,
+        options: { emailRedirectTo: EMAIL_REDIRECT_TO }
+      }).then(function (result) {
+        if (result.error) {
+          setText(signInStatus, "Could not send the link.");
+          return;
+        }
+        setText(signInStatus, "Check your email for the sign-in link.");
+      });
+    });
+
+    signOutBtn.addEventListener("click", function () {
+      if (client) {
+        client.auth.signOut();
+      }
+      accessToken = "";
+      show(signOutBtn, false);
+      show(queueEl, false);
+      show(detailEl, false);
+      show(signInEl, true);
+    });
+
+    function onSession(session) {
+      accessToken = session.access_token;
+      show(signInEl, false);
+      show(signOutBtn, true);
+      show(queueEl, true);
+      loadQueue();
+    }
+
+    function api(path, method, body) {
+      var headers = {
+        authorization: "Bearer " + accessToken
+      };
+      if (body) {
+        headers["content-type"] = "application/json";
+      }
+      return fetch(CONFIG.apiOrigin + path, {
+        method: method,
+        headers: headers,
+        body: body ? JSON.stringify(body) : undefined
+      }).then(function (response) {
+        return response.json().then(function (data) {
+          return { status: response.status, data: data };
+        });
+      });
+    }
+
+    function loadQueue() {
+      api("/api/admin/submissions", "GET").then(function (result) {
+        clearNode(queueBody);
+        if (result.status !== 200 || !result.data || !Array.isArray(result.data.submissions)) {
+          setText(queueEmpty, "Could not load the queue.");
+          show(queueEmpty, true);
+          return;
+        }
+        var rows = result.data.submissions;
+        show(queueEmpty, rows.length === 0);
+        setText(queueEmpty, "No submissions waiting.");
+        rows.forEach(function (row) {
+          var tr = document.createElement("tr");
+          ["kind", "name", "operator", "status"].forEach(function (key) {
+            var td = document.createElement("td");
+            setText(td, row[key] || "");
+            tr.appendChild(td);
+          });
+          var spam = document.createElement("td");
+          setText(spam, row.spam ? "flagged" : "");
+          tr.appendChild(spam);
+          var submitted = document.createElement("td");
+          setText(submitted, row.submitted_at || "");
+          tr.appendChild(submitted);
+          var openCell = document.createElement("td");
+          var openBtn = document.createElement("button");
+          openBtn.type = "button";
+          openBtn.className = "btn btn-sm btn-outline-primary";
+          setText(openBtn, "View");
+          openBtn.addEventListener("click", function () {
+            openDetail(row.id);
+          });
+          openCell.appendChild(openBtn);
+          tr.appendChild(openCell);
+          queueBody.appendChild(tr);
+        });
+      });
+    }
+
+    function openDetail(id) {
+      selectedId = id;
+      api("/api/admin/submissions/" + id, "GET").then(function (result) {
+        if (result.status !== 200 || !result.data || !result.data.submission) {
+          setText(reviewStatus, "Could not load that submission.");
+          show(detailEl, true);
+          return;
+        }
+        var item = result.data.submission;
+        setText(detailTitle, (item.kind || "submission") + " " + item.id);
+        setText(detailMeta, (item.status || "") + " · " + (item.submitted_at || "") + " · " + (item.payload_version || ""));
+        clearNode(detailContact);
+        if (item.contact) {
+          addPair(detailContact, "Name", item.contact.name);
+          addPair(detailContact, "Email", item.contact.email);
+          addPair(detailContact, "Role", item.contact.role);
+          addPair(detailContact, "Organization", item.contact.organization);
+        } else {
+          addPair(detailContact, "Contact", "none");
+        }
+        setText(detailClaim, item.claim_text || "");
+        clearNode(detailPayload);
+        var pairs = [];
+        flatten("", item.payload || {}, pairs);
+        pairs.forEach(function (pair) {
+          addPair(detailPayload, pair[0], pair[1]);
+        });
+        reviewNote.value = "";
+        setText(reviewStatus, "");
+        show(detailEl, true);
+      });
+    }
+
+    reviewForm.addEventListener("click", function (event) {
+      var button = event.target;
+      if (button && button.getAttribute && button.getAttribute("data-action")) {
+        pendingAction = button.getAttribute("data-action");
+      }
+    });
+
+    reviewForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+      if (!selectedId) {
+        return;
+      }
+      var action = pendingAction || "approve";
+      api("/api/admin/submissions/" + selectedId + "/" + action, "POST", {
+        note: reviewNote.value
+      }).then(function (result) {
+        if (result.status !== 200) {
+          setText(reviewStatus, result.data && result.data.error ? result.data.error : "Review failed.");
+          return;
+        }
+        setText(reviewStatus, action === "approve" ? "Marked approved. Not published." : "Saved.");
+        loadQueue();
+      });
+    });
+  </script>
+</body>
+</html>
